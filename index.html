@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>BFFF PATTERN MAKER</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: #111;
+      color: #fff;
+      font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+      overflow: hidden;
+    }
+
+    #title {
+      position: fixed;
+      left: 24px;
+      top: 16px;
+      letter-spacing: 0.16em;
+      font-weight: 700; /* BOLD */
+      font-size: 14px;
+      z-index: 10;
+      mix-blend-mode: screen;
+      pointer-events: none;
+    }
+
+    #panel {
+      position: fixed;
+      right: 24px;
+      top: 16px;
+      z-index: 20;
+      background: rgba(0,0,0,0.7);
+      padding: 10px 14px;
+      border-radius: 8px;
+      font-size: 11px;
+      line-height: 1.4;
+    }
+
+    #panel label {
+      display: block;
+      margin-top: 6px;
+      margin-bottom: 2px;
+      letter-spacing: 0.08em;
+      font-size: 10px;
+      text-transform: uppercase;
+      opacity: 0.8;
+    }
+
+    #panel input[type="range"] {
+      width: 160px;
+    }
+
+    #panel input[type="file"] {
+      font-size: 11px;
+      margin-top: 4px;
+    }
+  </style>
+</head>
+<body>
+  <div id="title">BFFF PATTERN MAKER</div>
+
+  <div id="panel">
+    <div style="margin-bottom:6px;">IMAGE → DOT FIELD</div>
+    <label>LOAD IMAGE</label>
+    <input type="file" id="fileInput" accept="image/*">
+
+    <label>DOT SPACING</label>
+    <input type="range" id="spacingSlider" min="4" max="30" value="12">
+
+    <label>DOT CONNECTNESS</label>
+    <!-- 값이 클수록 더 두껍고 서로 강하게 이어짐 -->
+    <input type="range" id="densitySlider" min="60" max="200" value="130">
+
+    <div style="margin-top:6px; opacity:0.7;">
+      CLICK CANVAS TO RANDOMIZE COLOR
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/p5@1.9.0/lib/p5.min.js"></script>
+  <script>
+    let img = null;
+    let dotSpacing = 12;      // 기본 간격
+    let densityFactor = 130;  // 연결감(실제로는 최대 지름 계수)
+
+    const bgColor = [230, 230, 230]; // 밝은 바탕 (레퍼런스처럼)
+    const palettes = [
+      [30, 90, 255],   // 강한 블루 (레퍼런스 느낌)
+      [250, 35, 75],
+      [255, 120, 70],
+      [40, 40, 40],
+      [0, 180, 140]
+    ];
+    let dotColor = palettes[0];
+
+    function setup() {
+      createCanvas(windowWidth, windowHeight);
+      pixelDensity(1);
+      noStroke();
+      randomizeColor();
+
+      document.getElementById("fileInput").addEventListener("change", handleFile);
+      document.getElementById("spacingSlider").addEventListener("input", e => {
+        dotSpacing = parseInt(e.target.value, 10);
+      });
+      document.getElementById("densitySlider").addEventListener("input", e => {
+        densityFactor = parseInt(e.target.value, 10);
+      });
+    }
+
+    function windowResized() {
+      resizeCanvas(windowWidth, windowHeight);
+    }
+
+    function handleFile(evt) {
+      const file = evt.target.files[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        loadImage(e.target.result, loaded => {
+          img = loaded;
+        });
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function randomizeColor() {
+      dotColor = random(palettes);
+    }
+
+    function draw() {
+      background(bgColor);
+
+      if (!img) {
+        fill(80);
+        textAlign(CENTER, CENTER);
+        textSize(14);
+        text("LOAD AN IMAGE TO START", width / 2, height / 2);
+        return;
+      }
+
+      // 화면 안에 이미지 최대화
+      const margin = 80;
+      const availableW = width - margin * 2;
+      const availableH = height - margin * 2;
+      const imgRatio = img.height / img.width;
+
+      let renderW = availableW;
+      let renderH = renderW * imgRatio;
+      if (renderH > availableH) {
+        renderH = availableH;
+        renderW = renderH / imgRatio;
+      }
+
+      const offsetX = (width - renderW) / 2;
+      const offsetY = (height - renderH) / 2;
+
+      // 헥사(삼각) 격자 셋업
+      const stepX = dotSpacing;
+      const stepY = dotSpacing * 0.86; // 삼각 격자용 높이 계수
+      const cols = floor(renderW / stepX);
+      const rows = floor(renderH / stepY);
+
+      img.loadPixels();
+
+      push();
+      translate(offsetX, offsetY);
+      fill(dotColor[0], dotColor[1], dotColor[2]);
+
+      for (let y = 0; y < rows; y++) {
+        // 홀수/짝수 줄 offset
+        const xOffset = (y % 2 === 0) ? 0 : stepX * 0.5;
+
+        for (let x = 0; x < cols; x++) {
+          const px = x * stepX + xOffset;
+          const py = y * stepY;
+
+          if (px < 0 || px > renderW || py < 0 || py > renderH) continue;
+
+          // 이미지 좌표로 매핑
+          const sx = floor(map(px, 0, renderW, 0, img.width  - 1));
+          const sy = floor(map(py, 0, renderH, 0, img.height - 1));
+          const idx = 4 * (sy * img.width + sx);
+
+          const r = img.pixels[idx + 0];
+          const g = img.pixels[idx + 1];
+          const b = img.pixels[idx + 2];
+
+          const bright = (r + g + b) / 3;
+
+          // 레퍼런스처럼 "구멍"이 생기도록:
+          // 밝을수록 작고, 어두울수록 크게.
+          const maxDiameter = stepX * (densityFactor / 100); // 서로 강하게 붙는 구간
+          const minDiameter = stepX * 0.25;                  // 완전히 사라지지 않게
+
+          // 너무 극단적이지 않게 부드럽게 매핑
+          const diameter = map(bright, 0, 255, maxDiameter, minDiameter);
+
+          // 실제 도트
+          circle(px, py, diameter);
+        }
+      }
+
+      pop();
+    }
+
+    function mousePressed() {
+      randomizeColor();
+    }
+  </script>
+</body>
+</html>
